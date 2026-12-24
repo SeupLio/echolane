@@ -2,7 +2,7 @@ import { useState } from "react";
 import { X, Dices, Megaphone, Send, ThumbsUp, AlertTriangle, Sparkles, Trophy } from "lucide-react";
 import { api } from "../../services/api";
 import { useEchoStore } from "../../stores/useEchoStore";
-import { getAvatarStyle } from "../../utils/avatars";
+import { PixelAvatar } from "../common/PixelAvatar";
 
 const STAGE_LABELS: Record<string, string> = {
   LOBBY: "准备入座",
@@ -120,20 +120,17 @@ export function TavernGameModal() {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {[...gameState.participants]
                 .sort((a, b) => b.score - a.score)
-                .map((p, idx) => {
-                  const st = getAvatarStyle(p.avatar_key);
-                  return (
+                .map((p, idx) => (
                     <div
                       key={p.actor_id}
-                      className="rounded-xl border border-slate-800 bg-[#151b2b] p-3 text-center"
+                      className="rounded-xl border border-slate-800 bg-[#151b2b] p-3 flex flex-col items-center text-center"
                     >
                       <div className="text-xs text-slate-400 mb-1">第 {idx + 1} 名</div>
-                      <div className="text-2xl">{st.emoji}</div>
-                      <div className="font-semibold text-sm text-amber-100 mt-1">{p.name}</div>
+                      <PixelAvatar avatarKey={p.avatar_key} size={44} ring={idx === 0} />
+                      <div className="font-semibold text-sm text-amber-100 mt-1.5">{p.name}</div>
                       <div className="text-lg font-mono font-bold text-amber-400">{p.score} 分</div>
                     </div>
-                  );
-                })}
+                  ))}
             </div>
 
             {/* Graph Aftermath Deltas */}
@@ -190,7 +187,6 @@ export function TavernGameModal() {
               {/* Seats Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 {gameState.participants.map((p) => {
-                  const st = getAvatarStyle(p.avatar_key);
                   const isCurrentClaimer = p.actor_id === gameState.claimer_id;
                   const edge = p.actor_id !== me.id ? edgeTowardMe(p.actor_id) : null;
                   const voteObj = gameState.votes[p.actor_id];
@@ -204,7 +200,7 @@ export function TavernGameModal() {
                       }`}
                     >
                       <div className="flex items-center justify-between">
-                        <span className="text-lg">{st.emoji}</span>
+                        <PixelAvatar avatarKey={p.avatar_key} size={34} ring={isCurrentClaimer} />
                         <span className="font-mono text-xs font-bold text-amber-300">{p.score} 分</span>
                       </div>
                       <div className="mt-1 flex items-center gap-1">

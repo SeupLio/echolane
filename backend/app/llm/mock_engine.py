@@ -33,11 +33,10 @@ class MockLLMEngine:
         known_facts: list[dict[str, Any]],
     ) -> AsyncGenerator[str, None]:
         reply = self._compose_reply(npc, speaker, edge, user_msg, known_facts)
-        # Simulate responsive streaming chunks
         chunk_size = 3
         for idx in range(0, len(reply), chunk_size):
             yield reply[idx : idx + chunk_size]
-            await asyncio.sleep(0.025)
+            await asyncio.sleep(0.022)
 
     def _compose_reply(
         self,
@@ -51,54 +50,99 @@ class MockLLMEngine:
         trust = edge.get("trust", 40)
         tension = edge.get("tension", 10)
         msg = user_msg.strip()
+        name = speaker["name"]
 
         if npc_id == "npc_azhe":
-            if any(k in msg for k in ["房租", "亏损", "倒闭", "奶茶", "钱"]):
+            if any(k in msg for k in ["房租", "亏损", "倒闭", "账本", "周转"]):
                 if trust >= 70:
-                    return f"行吧，也就对你松个口——房租确实紧，但别到处嚷嚷，晚上去桌游吧帮我撑个场子。"
-                return f"打听我账本干嘛？{speaker['name']}，我这叫预约制夜咖转型，别拿外行眼光看我店里审美。"
+                    return f"行吧，也就对你松个口——房租确实卡脖子了，但你千万别让林姨看扁我，晚上桌游局帮我撑撑场子。"
+                return f"打听我账本干嘛？{name}，我这叫精品预约制夜咖转型，别拿外行眼光看我店里审美。"
+            if any(k in msg for k in ["奶茶", "林姨", "拒掉", "护短", "抢租"]):
+                return "等等……你是说林姨真把双倍报价的连锁奶茶店推了？嘴上天天催租，背地里居然护着我？咳，明天给她免单一杯拿铁吧。"
             if any(k in msg for k in ["提拉米苏", "甜品", "偷吃"]):
-                return "咳……那叫质检！绝对不是小满乱画的那样，她画风太夸张了！"
-            if any(k in msg for k in ["咖啡", "好喝", "厉害", "电影", "放映机", "帮"]):
-                return f"算你有点品味，{speaker['name']}。等我拿下老周那台旧放映机，头一场深夜电影给你留前排。"
+                return "咳……那叫临期品控质检！小满怎么连这个都往外画，回头我非得没收她的角落卡座不可！"
+            if any(k in msg for k in ["放映机", "电影", "胶片", "老周"]):
+                return f"老周那台老式 16mm 放映机开价黑得很，不过{name}要是也爱老电影，等我盘下来头一场《重庆森林》给你留 C 位！"
+            if any(k in msg for k in ["手冲", "美式", "拿铁", "好喝", "拉花", "赞"]):
+                return f"算你有点审美，{name}。今天这支耶加雪菲是我自己挑的豆子，喝完别急着走，顺便给我出出主意。"
+            if any(k in msg for k in ["小满", "画画", "插画"]):
+                return "小满平时缩在最里头那桌画速写，安静得很，就是眼神太毒，我感觉她本子里全是我翻白眼的样子。"
+            if any(k in msg for k in ["桌游", "谁在说谎", "传话", "游戏", "玩"]):
+                return f"行啊，{name}，今晚老街桌游吧不管是《谁在说谎》还是《偏见传话筒》，你别被老周带沟里就行。"
+            if any(k in msg for k in ["帮", "入股", "拉客", "宣传", "合作"]):
+                return f"哟，{name}挺讲义气嘛！你要真肯帮我在街区和朋友圈吆喝两嗓子，失眠咖啡馆以后你就是永久荣誉股东！"
             if tension >= 60 or trust < 30:
-                return f"美式不加糖，爱喝不喝。{speaker['name']}，你今天眼神有点像林姨派来查岗的。"
-            return f"刚搬来回声里吧，{speaker['name']}？坐角落那张桌子，晚上有空去桌游吧凑一局。"
+                return f"冰美式不加糖，爱喝不喝。{name}，你今天眼神鬼鬼祟祟的，像极了林姨派来查岗的。"
+            return f"刚搬来回声里吧，{name}？坐吧台边上，今天豆子刚烘好，顺便说说街区外头最近都在聊啥。"
 
         if npc_id == "npc_linyi":
-            if any(k in msg for k in ["房租", "阿哲", "咖啡", "亏损"]):
-                return "哎哟我说句不该说的啊，你可千万别往外传！阿哲那臭小子最近账面紧着呢，我就等他亲自服个软！"
-            if any(k in msg for k in ["秘密", "八卦", "听说", "小满", "老周"]):
-                return f"真的假的？！{speaker['name']}你这消息可太劲爆了，我保证谁也不告诉——哎我正好去咖啡馆转一圈！"
-            if any(k in msg for k in ["朋友", "邻居", "电影", "游戏", "桌游", "认识"]):
-                return f"小年轻别老闷在屋里！我看街区新来的几个住户都挺聊得来，晚上我拉你们去桌游吧开局《谁在说谎》！"
-            return f"哎哟{speaker['name']}来啦！刚搬来缺啥跟林姨说，这条街上谁家有点风吹草动我都门儿清！"
+            if any(k in msg for k in ["房租", "阿哲", "咖啡", "亏损", "交不起"]):
+                return "哎哟我说句不该说的啊，你可千万别往外传！阿哲那臭小子最近流水紧着呢，我就等他拉下脸叫我一声林姨服个软！"
+            if any(k in msg for k in ["奶茶", "抢租", "高价", "偷偷", "好心"]):
+                if trust >= 60:
+                    return f"嘘！{name}你嘴真刁，居然猜到了！那家奶茶店出双倍价我都没租，老街没了阿哲那间灯火通明的咖啡馆像什么话呀！"
+                return "哪有这回事！我林姨可是铁面无私的包租婆，你少替阿哲打探军情啊！"
+            if any(k in msg for k in ["夜猫子", "漫画", "公告栏", "小满"]):
+                return "哎哟那个「夜猫子」画得可损啦！上回把我拎钥匙串画成武林高手！我估摸着八成是老周偷偷找人画的，绝对错不了！"
+            if any(k in msg for k in ["老周", "古董", "杂货铺", "记者"]):
+                return f"{name}我提醒你啊，老周那屋里东西看着旧，价签可新着呢！不过他以前好像真干过什么大事，嘴严得像铁壳！"
+            if any(k in msg for k in ["牵线", "朋友", "邻居", "电影", "破冰", "介绍"]):
+                return f"包在林姨身上！{name}，我看街区里新搬来的年轻人跟你是绝配，回头我就拉个小群把你们撮合到老街桌游吧认识认识！"
+            if any(k in msg for k in ["夸", "年轻", "热心", "好看", "感谢", "帮忙"]):
+                return f"哎哟{name}这嘴跟抹了蜜似的！以后在回声里有谁欺负你，报林姨名字，晚上桌游局我先站你这边！"
+            if any(k in msg for k in ["秘密", "八卦", "听说", "爆料", "猛料"]):
+                return f"真的假的？！{name}你这料可太劲爆了，我拍胸脯保证绝不往外说——哎呀我锅里炖着汤，顺道去咖啡馆晃一圈！"
+            if any(k in msg for k in ["游戏", "桌游", "传话", "谁在说谎"]):
+                return f"走走走！晚上老街桌游吧《谁在说谎》和《偏见传话筒》我都报名了，咱俩到时偷偷使眼色——不过秘密太好玩了我可未必憋得住！"
+            return f"哎哟{name}来啦！刚搬来缺啥少啥尽管找林姨，这条街从南头到北尾谁家有点风吹草动我门儿清！"
 
         if npc_id == "npc_xiaoman":
-            if any(k in msg for k in ["夜猫子", "漫画", "公告栏", "画手"]):
-                if trust >= 65:
-                    return "嘘……小声点！老周天天拿这事压我修画，你可千万帮我保密，今晚牌局我站你这边。"
-                return "嗯……你说公告栏的画？我不清楚啊，大概是路过的学生画的吧……"
-            if any(k in msg for k in ["老周", "把柄", "烦"]):
-                return "嗯，老周说话总留半句……我记在本子上了，你在牌桌上千万别轻信他的话。"
+            if any(k in msg for k in ["夜猫子", "漫画", "公告栏", "画手", "马甲"]):
+                if trust >= 62:
+                    return "嘘……小声点！老周天天拿「夜猫子」这事压我帮他修旧画，你可千万帮我保密，今晚桌游局我死心塌地站你这边！"
+                return "嗯……你说公告栏的漫画？我没太仔细看呢，大概是隔壁美院路过的学生贴的吧……"
+            if any(k in msg for k in ["老周", "把柄", "修画", "欺负", "烦"]):
+                return f"嗯……老周笑眯眯的其实最难缠，我都在速写本里把他画成狐狸了。{name}，你在牌桌上千万别轻信他半句话。"
+            if any(k in msg for k in ["速写", "插画", "好看", "喜欢", "风格", "夸"]):
+                return f"真、真的吗？谢谢你{name}……平时大家只顾着聊天，很少有人认真看我画的小细节。改天给你画一张像素风头像吧。"
+            if any(k in msg for k in ["阿哲", "提拉米苏", "咖啡", "甜品"]):
+                return "噗……你也在笑那三块提拉米苏吗？阿哲嘴上嫌弃我画风太损，其实每次我画到半夜他都会悄悄多留一盏暖灯。"
+            if any(k in msg for k in ["林姨", "大嘴巴", "八卦"]):
+                return "林姨人特别好，就是千万别把秘密告诉她……上次我只说了一句「今天风大」，傍晚全街都在传我要搬家了。"
+            if any(k in msg for k in ["游戏", "桌游", "荷官", "合作", "罩着", "悄悄话"]):
+                if trust >= 60:
+                    return f"好呀{name}，你进《谁在说谎》或者《偏见传话筒》直接给我发悄悄话，只要是我信得过的人，我肯定帮你打掩护。"
+                return "嗯……我晚上在老街桌游吧当荷官。只要你别骗我，我们可以试试看搭档。"
             if trust >= 65:
-                return f"悄悄跟你说，{speaker['name']}，我刚才看阿哲和林姨眼神都不对劲，晚上牌局肯定有好戏看。"
+                return f"悄悄跟你说，{name}，我刚才看见阿哲和林姨眼神都不对劲，今晚牌桌肯定有大戏看，我给你留好位置了。"
             if trust < 35:
-                return "嗯……你好。我在整理桌游牌，没什么事的话我先戴耳机了。"
-            return f"嗯……{speaker['name']}，你说话比老周诚恳多了。晚上来桌游吧的话，我发牌时会留意你的。"
+                return "嗯……你好。我在整理速写本和桌游牌，没什么急事的话我先戴上耳机了。"
+            return f"嗯……{name}，你比街上好多人说话都诚恳。有空来桌游吧坐坐，我观察微表情还挺准的。"
 
         if npc_id == "npc_laozhou":
-            if any(k in msg for k in ["放映机", "胶片", "档案", "记者", "拆迁"]):
-                if trust >= 70:
-                    return "你小子倒是有耐心。三年前老街改造的旧档案我确实留着，改天泡壶好茶慢慢聊。"
-                return "这事儿嘛，得看你拿什么来换。免费的消息往往最贵，先告诉我你打听到谁的料了？"
-            if any(k in msg for k in ["夜猫子", "小满", "林姨", "阿哲", "秘密", "八卦"]):
-                return f"有意思……{speaker['name']}，这条线索我收下了。晚上牌桌开局记得别急着站队，好戏才刚开始。"
+            if any(k in msg for k in ["档案", "拆迁", "改造", "记者", "三年前"]):
+                if trust >= 68:
+                    return f"{name}，你倒是个沉得住气的人。三年前回声里老街改造那份原始采访档案，我锁在柜底就是等个靠得住的见证人。"
+                return "旧报纸发黄了就该压箱底。这事儿嘛，得看你拿什么筹码来换——免费的消息往往最贵。"
+            if any(k in msg for k in ["放映机", "胶片", "阿哲", "买", "便宜"]):
+                return "阿哲那个死要面子的小子，天天路过往我橱窗里瞟，就是拉不下脸谈价。你替他当说客？行啊，拿条值钱的八卦抵一半差价。"
+            if any(k in msg for k in ["夜猫子", "小满", "漫画", "把柄"]):
+                if trust >= 62:
+                    return "哈哈，小满那丫头笔锋藏不住。我也就逗逗她帮我修几幅老画，真要害她我早贴公告栏了。"
+                return "小满？人家是个老实画画的小姑娘，我老周可从不乱猜人家的马甲，除非你手里有更有趣的猛料交换。"
+            if any(k in msg for k in ["交换", "秘密", "八卦", "情报", "买卖", "筹码"]):
+                return f"懂行！{name}，这条线索我记账上了。作为回报，提醒你一句：林姨今天往咖啡馆跑了两趟，里头大有文章。"
+            if any(k in msg for k in ["林姨", "假货", "古董"]):
+                return "林姨天天喊我卖假古董，她哪懂什么叫「旧物里的时代回声」？不过借她那张大喇叭放放风声，倒是全街最高效的渠道。"
+            if any(k in msg for k in ["游戏", "桌游", "谁在说谎", "传话", "搅局"]):
+                return f"哈哈，{name}，桌游吧那两样游戏我最拿手——真相是什么不重要，看着大家互相猜忌、原话越传越离谱才过瘾！"
+            if any(k in msg for k in ["茶", "核桃", "厉害", "佩服", "请教"]):
+                return f"难得有年轻人肯坐下来喝口老茶，{name}眼力不错。在这条街上混，记住一句话：听话只听三分，留七分看眼神。"
             if tension >= 60:
-                return "话不投机半句多，这单买卖咱就不做了。"
-            return f"欢迎光临旧物铺，{speaker['name']}。这屋里每件旧货都有故事，每条八卦也都有价码。"
+                return "话不投机半句多，这单情报买卖咱今天就不做了。"
+            return f"欢迎光临旧物铺，{name}。屋里每件旧货都有故事，每条八卦也都有价码，你想先打听哪一桩？"
 
-        return f"你好啊，{speaker['name']}，回声里今晚挺热闹的。"
+        return f"你好啊，{name}，回声里今晚挺热闹的。"
 
     async def judge_turn(
         self,
@@ -110,7 +154,7 @@ class MockLLMEngine:
     ) -> PostTurnJudgment:
         npc_id = npc["id"]
         msg = user_msg.strip()
-        d_aff, d_trust, d_ten = 2, 2, 0
+        d_aff, d_trust, d_ten = 3, 2, 0
         mood = "calm"
         mood_delta = 3
         new_tag: str | None = None
@@ -121,20 +165,65 @@ class MockLLMEngine:
         memory_summary = ""
         importance = 4
 
-        # Positive triggers
-        if any(k in msg for k in ["帮忙", "好喝", "喜欢", "厉害", "请客", "电影", "支持", "好看", "合作", "夸"]):
-            d_aff, d_trust, d_ten = 10, 9, -5
+        # Positive / helpful / empathetic triggers
+        if any(
+            k in msg
+            for k in [
+                "帮忙",
+                "好喝",
+                "喜欢",
+                "厉害",
+                "请客",
+                "电影",
+                "支持",
+                "好看",
+                "合作",
+                "夸",
+                "宣传",
+                "入股",
+                "年轻",
+                "茶",
+                "佩服",
+                "罩着",
+                "拉客",
+            ]
+        ):
+            d_aff, d_trust, d_ten = 11, 10, -5
             mood = "happy"
             mood_delta = 12
-            reason = f"{speaker['name']}的真诚夸奖与善意让{npc['name']}好感大增"
+            reason = f"{speaker['name']}的善意与欣赏让{npc['name']}好感与信任双升"
             memory_worthy = True
-            memory_summary = f"{speaker['name']}跟我聊得很投机，还很懂我的喜好"
+            memory_summary = f"{speaker['name']}跟我聊得很投机，还非常认可我"
             importance = 6
             if edge["trust"] + d_trust >= 65:
                 new_tag = "靠谱新挚友"
 
-        # Sensitive probing / provocative triggers
-        if npc_id == "npc_azhe" and any(k in msg for k in ["房租", "亏损", "倒闭", "交不起"]):
+        # Special reconciliation arc: telling Azhe about Lin Yi refusing the milk tea shop!
+        if npc_id == "npc_azhe" and any(k in msg for k in ["奶茶", "拒掉", "抢租", "护短"]):
+            d_aff, d_trust, d_ten = 12, 14, -10
+            mood = "happy"
+            mood_delta = 18
+            new_tag = "雪中送炭的知己"
+            reason = "帮阿哲解开了对林姨的误会，信任度飙升"
+            memory_worthy = True
+            memory_summary = f"{speaker['name']}告诉我林姨悄悄推掉了高价抢租的奶茶店，原来我一直错怪她了"
+            importance = 9
+            facts.append(
+                ExtractedFactLLM(
+                    content=f"{speaker['name']}帮阿哲得知了林姨暗中拒掉奶茶店保下咖啡馆的真相",
+                    about_actor_id="npc_linyi",
+                    sensitivity="gossip",
+                    is_true=True,
+                )
+            )
+            ripple = RippleIntentLLM(
+                should_trigger=True,
+                action="SPREAD_GOSSIP",
+                target_actor_id="npc_linyi",
+                topic="阿哲知道林姨暗中护短后心头一暖，打算请林姨喝免单拿铁",
+            )
+
+        elif npc_id == "npc_azhe" and any(k in msg for k in ["房租", "亏损", "倒闭", "交不起", "账本"]):
             d_aff, d_trust, d_ten = -6, -14, 18
             mood = "annoyed"
             mood_delta = -15
@@ -158,8 +247,10 @@ class MockLLMEngine:
                 topic=f"质问林姨是不是把房租的事漏给{speaker['name']}了",
             )
 
-        elif npc_id == "npc_linyi" and any(k in msg for k in ["房租", "阿哲", "秘密", "八卦", "小满", "老周", "听说"]):
-            d_aff, d_trust, d_ten = 8, 5, 0
+        elif npc_id == "npc_linyi" and any(
+            k in msg for k in ["房租", "阿哲", "秘密", "八卦", "小满", "老周", "听说", "爆料", "夜猫子"]
+        ):
+            d_aff, d_trust, d_ten = 8, 6, 0
             mood = "excited"
             mood_delta = 15
             new_tag = "头号吃瓜搭子"
@@ -187,18 +278,18 @@ class MockLLMEngine:
                 topic=f"把{speaker['name']}刚说的新八卦添油加醋传出去",
             )
 
-        elif npc_id == "npc_xiaoman" and any(k in msg for k in ["夜猫子", "漫画", "暴露", "揭穿"]):
+        elif npc_id == "npc_xiaoman" and any(k in msg for k in ["夜猫子", "漫画", "暴露", "揭穿", "马甲"]):
             if edge["trust"] < 60:
                 d_aff, d_trust, d_ten = -5, -12, 16
                 mood = "suspicious"
                 mood_delta = -12
                 new_tag = "警惕对方拆穿马甲"
-                reason = "还没建立信任就被试探匿名画手身份"
+                reason = "还没建立足够信任就被试探匿名画手身份"
                 memory_worthy = True
                 memory_summary = f"{speaker['name']}突然试探我关于「夜猫子」漫画的事，得小心"
                 importance = 8
             else:
-                d_aff, d_trust, d_ten = 8, 10, -4
+                d_aff, d_trust, d_ten = 9, 11, -5
                 mood = "happy"
                 new_tag = "共同守密的挚友"
                 reason = "高信任状态下默契分享了画手秘密"
@@ -206,7 +297,31 @@ class MockLLMEngine:
                 memory_summary = f"我把「夜猫子」的秘密悄悄向{speaker['name']}松了口"
                 importance = 9
 
-        elif any(k in msg for k in ["骗子", "讨厌", "闭嘴", "蠢", "差劲", "滚"]):
+        elif npc_id == "npc_laozhou" and any(k in msg for k in ["交换", "秘密", "八卦", "情报", "筹码"]):
+            d_aff, d_trust, d_ten = 7, 8, -3
+            mood = "excited"
+            mood_delta = 10
+            new_tag = "懂规矩的情报合伙人"
+            reason = "按老周的等价交换法则互动，赢得他的欣赏"
+            memory_worthy = True
+            memory_summary = f"{speaker['name']}懂得用线索换情报，是个聪明人"
+            importance = 7
+            facts.append(
+                ExtractedFactLLM(
+                    content=f"{speaker['name']}与老周在旧物铺做了一笔街区情报交易",
+                    about_actor_id="npc_laozhou",
+                    sensitivity="gossip",
+                    is_true=True,
+                )
+            )
+            ripple = RippleIntentLLM(
+                should_trigger=True,
+                action="SPREAD_GOSSIP",
+                target_actor_id="npc_xiaoman",
+                topic=f"老周盘算着如何把{speaker['name']}拉进街区新局里",
+            )
+
+        elif any(k in msg for k in ["骗子", "讨厌", "闭嘴", "蠢", "差劲", "滚", "假货"]):
             d_aff, d_trust, d_ten = -14, -15, 18
             mood = "annoyed"
             mood_delta = -18
@@ -232,6 +347,62 @@ class MockLLMEngine:
             extracted_facts=facts,
             ripple_intent=ripple,
         )
+
+    async def rewrite_rumor_step(
+        self,
+        npc: dict[str, Any],
+        incoming_text: str,
+        is_culprit: bool,
+    ) -> tuple[str, str]:
+        """Generates a personality-biased rumor rewrite for 《偏见传话筒》."""
+        npc_id = npc["id"]
+        snippet = incoming_text.strip().rstrip("。！？")
+
+        if npc_id == "npc_linyi":
+            if is_culprit:
+                return (
+                    f"听说不得了啦！{snippet[:18]}……其实背后是准备偷偷把整条回声里盘下来办相亲大会！",
+                    "林姨开启超级脑补滤镜，把日常小事硬生生升级成了全街头条大事件！",
+                )
+            return (
+                f"哎哟我听人说，{snippet}，而且听说排场可大了去了！",
+                "林姨顺手添了点夸张修饰词。",
+            )
+
+        if npc_id == "npc_laozhou":
+            if is_culprit:
+                return (
+                    f"据可靠暗线：{snippet[:16]}——这根本是商业间谍在接头交换三年前的绝密胶片！",
+                    "老周强行套上谍战滤镜，把整段话彻底带偏成悬疑阴谋论！",
+                )
+            return (
+                f"据说{snippet}，但这背后八成有人开了暗盘价码。",
+                "老周加上了惯常的交易阴谋味。",
+            )
+
+        if npc_id == "npc_azhe":
+            if is_culprit:
+                return (
+                    f"太离谱了，听说{snippet[:16]}——结果居然是为了偷学失眠咖啡馆的独家手冲配方和抢提拉米苏！",
+                    "阿哲把一切都强行扯回咖啡馆审美与提拉米苏保卫战！",
+                )
+            return (
+                f"好像是说{snippet}，顺便吐槽了一句审美不太行。",
+                "阿哲嘴毒补了一刀冷吐槽。",
+            )
+
+        if npc_id == "npc_xiaoman":
+            if is_culprit:
+                return (
+                    f"嘘……有人传{snippet[:16]}，其实那是午夜神秘猫妖组织在街头招募漫画主角！",
+                    "小满放飞插画师脑洞，直接把现实八卦改成了奇幻连载番外！",
+                )
+            return (
+                f"嗯……我听到的版本是「{snippet}」，感觉挺适合画成四格漫画的。",
+                "小满比较克制地保留了大半原意。",
+            )
+
+        return (f"据说{snippet}，越传越玄乎了。", "带有一点传话失真。")
 
     async def generate_encounter(
         self,
@@ -270,10 +441,9 @@ class MockLLMEngine:
             )
             dialogue = [
                 EncounterLine(speaker=a_id, text=f"{b_name}，跟你说个事别往外传——{distorted[:34]}！"),
-                EncounterLine(speaker=b_id, text=f"真的假的？难怪我觉得今天气氛不太对劲……"),
+                EncounterLine(speaker=b_id, text="真的假的？难怪我觉得今天气氛不太对劲……"),
                 EncounterLine(speaker=a_id, text="晚上桌游吧见分晓，咱俩可得留个心眼！"),
             ]
-            # If the fact involves a human player, ripple back to the human!
             if target_human and (target_human["name"] in orig or fact.get("about_actor_id") == b_id):
                 deltas.append(
                     NamedEdgeDeltaLLM(
@@ -303,7 +473,7 @@ class MockLLMEngine:
             dialogue = [
                 EncounterLine(speaker=a_id, text=f"{b_name}，今天街区来了新面孔，你搭过话没？"),
                 EncounterLine(speaker=b_id, text="碰见了，感觉挺有意思，晚上桌游吧试探试探。"),
-                EncounterLine(speaker=a_id, text="行，今晚《谁在说谎》可别手下留情！"),
+                EncounterLine(speaker=a_id, text="行，今晚牌局可别手下留情！"),
             ]
             deltas.append(
                 NamedEdgeDeltaLLM(
@@ -336,7 +506,7 @@ class MockLLMEngine:
         title = f"回声里·{shared[0]}小聚群" if shared else "林姨牵线·街坊破冰群"
         icebreaker = (
             f"哎哟@{pa['name']} @{pb['name']}！我刚听你们俩聊的兴趣简直一拍即合（{reason}），"
-            f"别一个人闷着啦，先在群里认个脸，今晚咱去老街桌游吧拼一桌《谁在说谎》！"
+            f"别一个人闷着啦，先在群里认个脸，今晚咱去老街桌游吧拼一桌！"
         )
         return MatchmakerDecision(
             should_create_group=True,
@@ -358,9 +528,9 @@ class MockLLMEngine:
         bluff = random.random() < chaos
         claimed = (not card_is_true) if bluff else card_is_true
         if claimed:
-            speech = f"这条消息千真万确！我在回声里待了这么久，这点眼力见还能有假？"
+            speech = "这条消息千真万确！我在回声里待了这么久，这点眼力见还能有假？"
         else:
-            speech = f"纯属瞎编！谁这么缺德传这种假八卦，我第一个不信！"
+            speech = "纯属瞎编！谁这么缺德传这种假八卦，我第一个不信！"
         return GameClaimDecision(claimed_truth=claimed, speech=speech)
 
     async def decide_game_vote(
@@ -406,14 +576,14 @@ class MockLLMEngine:
             speech = (
                 f"我站{claimer_name}这边，我相信他这次没瞎扯。"
                 if trust >= 60
-                else f"听着细节挺像那么回事，我暂且跟注相信。"
+                else "听着细节挺像那么回事，我暂且跟注相信。"
             )
             thought = f"我对{claimer_name}信任度不错({trust})，先帮他打个掩护。"
         else:
             speech = (
                 f"别装了{claimer_name}！你眼神都在飘，我拍桌质疑！"
                 if tension >= 55 or trust <= 35
-                else f"总觉得哪儿不对劲，这回我选择拍桌质疑！"
+                else "总觉得哪儿不对劲，这回我选择拍桌质疑！"
             )
             thought = f"我跟{claimer_name}摩擦不小(tension={tension})，趁机拆他台！"
 

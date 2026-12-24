@@ -3,6 +3,7 @@ import cytoscape, { type Core } from "cytoscape";
 import { MessageCircle, Eye, EyeOff, Zap } from "lucide-react";
 import { useEchoStore } from "../../stores/useEchoStore";
 import { getAvatarStyle } from "../../utils/avatars";
+import { getPixelPortraitUrl } from "../../utils/pixelSprites";
 import type { SocialEdge } from "../../types";
 
 function edgeSemanticColor(e: SocialEdge): string {
@@ -46,6 +47,9 @@ export function RelationGraph() {
             "font-size": 11,
             "font-weight": 600,
             "background-color": "data(bg)",
+            "background-image": "data(portrait)",
+            "background-fit": "contain",
+            "background-clip": "node",
             "border-width": "data(borderW)",
             "border-color": "data(ring)",
             width: "data(size)",
@@ -130,11 +134,12 @@ export function RelationGraph() {
       const st = getAvatarStyle(a.avatar_key);
       const data = {
         id: a.id,
-        label: a.id === me?.id ? `${st.emoji} ${a.name}(我)` : `${st.emoji} ${a.name}`,
-        bg: st.bg,
+        label: a.id === me?.id ? `${a.name}(我)` : a.name,
+        bg: `${st.bg}55`,
+        portrait: getPixelPortraitUrl(a.avatar_key),
         ring: a.id === me?.id ? "#FDE047" : st.ring,
         borderW: a.type === "human" ? 3 : 2,
-        size: a.type === "human" ? 38 : 34,
+        size: a.type === "human" ? 44 : 40,
       };
       if (!existingNodeIds.has(a.id)) {
         cy.add({ group: "nodes", data });

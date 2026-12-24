@@ -1,6 +1,6 @@
-import { Newspaper, Dices, Eye, EyeOff, SlidersHorizontal, Sun, Sunset, Moon, Wifi, WifiOff } from "lucide-react";
+import { Newspaper, Dices, Megaphone, Eye, EyeOff, SlidersHorizontal, Sun, Sunset, Moon, Wifi, WifiOff } from "lucide-react";
 import { useEchoStore } from "../../stores/useEchoStore";
-import { getAvatarStyle } from "../../utils/avatars";
+import { PixelAvatar } from "../common/PixelAvatar";
 
 export function TopBar() {
   const {
@@ -15,6 +15,7 @@ export function TopBar() {
     newspaperUnread,
     openNewspaper,
     openOrStartGame,
+    openRumorGame,
     setShowDebugModal,
     gameState,
     llmStatus,
@@ -64,21 +65,18 @@ export function TopBar() {
 
         <div className="hidden md:flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-[#0f1420] px-2.5 py-1 text-xs text-slate-300">
           <span className="text-[11px] text-slate-400">在线住户:</span>
-          {onlineHumans.map((h) => {
-            const st = getAvatarStyle(h.avatar_key);
-            return (
+          {onlineHumans.map((h) => (
               <span
                 key={h.id}
                 title={h.name}
-                className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] ${
+                className={`inline-flex items-center gap-1 rounded-full pl-0.5 pr-2 py-0.5 text-[11px] ${
                   h.id === me?.id ? "bg-amber-400/20 text-amber-100" : "bg-slate-800 text-slate-200"
                 }`}
               >
-                <span>{st.emoji}</span>
+                <PixelAvatar avatarKey={h.avatar_key} size={18} className="rounded-full" />
                 <span>{h.name}</span>
               </span>
-            );
-          })}
+            ))}
         </div>
       </div>
 
@@ -105,6 +103,14 @@ export function TopBar() {
         >
           <Dices className="h-3.5 w-3.5" />
           <span>{gameState && gameState.stage !== "SETTLEMENT" ? "返回牌局" : "谁在说谎"}</span>
+        </button>
+
+        <button
+          onClick={() => openRumorGame()}
+          className="flex items-center gap-1.5 rounded-xl border border-amber-400/35 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-100 hover:bg-amber-500/25 transition cursor-pointer"
+        >
+          <Megaphone className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">偏见传话筒</span>
         </button>
 
         <button

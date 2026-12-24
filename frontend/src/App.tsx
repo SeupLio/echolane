@@ -7,6 +7,7 @@ import { RelationGraph } from "./components/graph/RelationGraph";
 import { ChatPanel } from "./components/chat/ChatPanel";
 import { InspectorPanel } from "./components/inspector/InspectorPanel";
 import { TavernGameModal } from "./components/game/TavernGameModal";
+import { RumorChainModal } from "./components/game/RumorChainModal";
 import { NewspaperModal } from "./components/modals/NewspaperModal";
 import { DebugModal } from "./components/modals/DebugModal";
 
@@ -124,6 +125,7 @@ export function App() {
 
       {/* Immersive Modals */}
       <TavernGameModal />
+      <RumorChainModal />
       <NewspaperModal />
       <DebugModal />
     </div>

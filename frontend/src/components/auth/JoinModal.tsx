@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Sparkles, Users, MapPin } from "lucide-react";
 import { useEchoStore } from "../../stores/useEchoStore";
 import { AVATAR_STYLES } from "../../utils/avatars";
+import { PixelAvatar } from "../common/PixelAvatar";
 
 const PLAYER_AVATARS = ["player_amber", "player_teal", "player_rose", "player_indigo"];
 const BIO_TAG_OPTIONS = ["复古电影", "手冲咖啡", "桌游推理", "街区吃瓜", "独立插画", "深夜食堂"];
@@ -86,13 +87,8 @@ export function JoinModal() {
                         : "border-slate-700/80 bg-[#0f1420]/70 hover:border-slate-500"
                     }`}
                   >
-                    <span
-                      className="flex h-9 w-9 items-center justify-center rounded-full text-lg"
-                      style={{ backgroundColor: st.bg }}
-                    >
-                      {st.emoji}
-                    </span>
-                    <span className="text-[11px] text-slate-300">{st.label}</span>
+                    <PixelAvatar avatarKey={key} size={46} ring={active} />
+                    <span className="text-[11px] text-slate-200">{st.label}</span>
                   </button>
                 );
               })}

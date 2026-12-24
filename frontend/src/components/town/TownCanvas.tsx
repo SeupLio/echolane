@@ -1,40 +1,67 @@
 import { useEffect, useRef, useState } from "react";
 import { useEchoStore } from "../../stores/useEchoStore";
-import { getAvatarStyle, MOOD_META } from "../../utils/avatars";
+import { MOOD_META } from "../../utils/avatars";
+import { getPixelSprite, SPRITE_H, SPRITE_W, type SpriteFrame } from "../../utils/pixelSprites";
+import { getStaticPixelTown, VIRT_H, VIRT_W, VTILE } from "../../utils/pixelTownMap";
 import type { Actor, LocationDef, WorldPhase } from "../../types";
 
-const GRID_W = 24;
-const GRID_H = 16;
-const TILE = 32;
-const CANVAS_W = GRID_W * TILE; // 768
-const CANVAS_H = GRID_H * TILE; // 512
+const SCALE = 2; // Crisp integer 2x pixel upscale -> 768x512
+const CANVAS_W = VIRT_W * SCALE;
+const CANVAS_H = VIRT_H * SCALE;
 
-interface RenderPos {
+interface Waypoint {
   x: number;
   y: number;
-  bobPhase: number;
 }
 
-const VENUE_STYLE: Record<
-  string,
-  { roof: string; wall: string; accent: string; sign: string; icon: string }
-> = {
-  cafe: { roof: "#7C2D12", wall: "#2B211B", accent: "#F59E0B", sign: "失眠咖啡馆", icon: "☕" },
-  tavern: { roof: "#4C1D95", wall: "#1F1B2E", accent: "#C084FC", sign: "老街桌游吧", icon: "🎲" },
-  shop: { roof: "#115E59", wall: "#18282A", accent: "#2DD4BF", sign: "旧物杂货铺", icon: "🏮" },
-  plaza: { roof: "#78350F", wall: "#262320", accent: "#FCD34D", sign: "街角公告栏", icon: "🪧" },
+interface RenderActorState {
+  x: number; // in virtual pixels (0..384)
+  y: number; // in virtual pixels (0..256)
+  targetLoc: string;
+  targetX: number;
+  targetY: number;
+  path: Waypoint[];
+  facingLeft: boolean;
+  walkClock: number;
+  blinkOffset: number;
+}
+
+const VENUE_DOORS: Record<string, { x: number; y: number }> = {
+  cafe: { x: 5 * VTILE, y: 6.2 * VTILE },
+  tavern: { x: 18 * VTILE, y: 6.2 * VTILE },
+  shop: { x: 5 * VTILE, y: 9.8 * VTILE },
+  plaza: { x: 18 * VTILE, y: 9.8 * VTILE },
 };
 
-function drawRoundedRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-) {
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
+const VENUE_BADGES: Record<string, { icon: string; color: string }> = {
+  cafe: { icon: "☕", color: "#F59E0B" },
+  tavern: { icon: "🎲", color: "#C084FC" },
+  shop: { icon: "🏮", color: "#2DD4BF" },
+  plaza: { icon: "🪧", color: "#FDE047" },
+};
+
+/** Computes natural cobblestone street-following waypoints between two neighborhood locations. */
+function buildStreetPath(
+  curX: number,
+  curY: number,
+  fromLoc: string,
+  toLoc: string,
+  destX: number,
+  destY: number
+): Waypoint[] {
+  if (fromLoc === toLoc) {
+    return [{ x: destX, y: destY }];
+  }
+  const fromDoor = VENUE_DOORS[fromLoc] ?? { x: curX, y: 8 * VTILE };
+  const toDoor = VENUE_DOORS[toLoc] ?? { x: destX, y: 8 * VTILE };
+  const pts: Waypoint[] = [
+    { x: fromDoor.x, y: fromDoor.y },
+    { x: fromDoor.x, y: 8 * VTILE },
+    { x: toDoor.x, y: 8 * VTILE },
+    { x: toDoor.x, y: toDoor.y },
+    { x: destX, y: destY },
+  ];
+  return pts;
 }
 
 export function TownCanvas() {
@@ -48,14 +75,14 @@ export function TownCanvas() {
     openDmWith,
     openOrStartGame,
     openNewspaper,
+    openRumorGame,
   } = useEchoStore();
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const posMapRef = useRef<Record<string, RenderPos>>({});
+  const actorAnimRef = useRef<Record<string, RenderActorState>>({});
   const hoverRef = useRef<{ actorId?: string; locId?: string }>({});
   const [hoveredTip, setHoveredTip] = useState<string>("");
 
-  // Keep latest state in ref for 60fps requestAnimationFrame loop
   const stateRef = useRef({ locations, actors, me, phase, speechBubbles });
   stateRef.current = { locations, actors, me, phase, speechBubbles };
 
@@ -63,9 +90,18 @@ export function TownCanvas() {
     let rafId = 0;
     let lastTs = performance.now();
 
+    // Pre-seeded ambient particles (fireflies / petals / chimney steam)
+    const particles = Array.from({ length: 18 }, (_, i) => ({
+      x: (i * 23 + 17) % VIRT_W,
+      y: (i * 37 + 11) % VIRT_H,
+      phase: i * 0.9,
+      speed: 4 + (i % 4) * 2,
+    }));
+
     const render = (now: number) => {
       const dt = Math.min(0.05, (now - lastTs) / 1000);
       lastTs = now;
+      const sec = now / 1000;
 
       const canvas = canvasRef.current;
       if (!canvas) {
@@ -78,254 +114,245 @@ export function TownCanvas() {
         return;
       }
 
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      if (canvas.width !== CANVAS_W * dpr || canvas.height !== CANVAS_H * dpr) {
-        canvas.width = CANVAS_W * dpr;
-        canvas.height = CANVAS_H * dpr;
+      if (canvas.width !== CANVAS_W || canvas.height !== CANVAS_H) {
+        canvas.width = CANVAS_W;
+        canvas.height = CANVAS_H;
       }
-      ctx.save();
-      ctx.scale(dpr, dpr);
 
       const { locations: locs, actors: acts, me: self, phase: curPhase, speechBubbles: bubbles } =
         stateRef.current;
 
-      // 1. Background ground (warm cobblestone & neighborhood turf)
-      const bgGround =
-        curPhase === "morning" ? "#262D3D" : curPhase === "evening" ? "#24202B" : "#131826";
-      ctx.fillStyle = bgGround;
-      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.scale(SCALE, SCALE);
 
-      // Subtle cobblestone grid texture
-      ctx.strokeStyle = "rgba(255,255,255,0.03)";
-      ctx.lineWidth = 1;
-      for (let gx = 0; gx <= GRID_W; gx++) {
-        ctx.beginPath();
-        ctx.moveTo(gx * TILE, 0);
-        ctx.lineTo(gx * TILE, CANVAS_H);
-        ctx.stroke();
-      }
-      for (let gy = 0; gy <= GRID_H; gy++) {
-        ctx.beginPath();
-        ctx.moveTo(0, gy * TILE);
-        ctx.lineTo(CANVAS_W, gy * TILE);
-        ctx.stroke();
-      }
+      // 1. Draw cached 16-bit Pixel-Art Static Town Map (384x256)
+      const baseMap = getStaticPixelTown(curPhase);
+      ctx.drawImage(baseMap, 0, 0);
 
-      // 2. Main stone streets (horizontal y=7..9 and vertical connectors x=4.5..5.5 & 17.5..18.5)
-      ctx.fillStyle = curPhase === "night" ? "#1E2436" : "#343B4F";
-      drawRoundedRect(ctx, 1.5 * TILE, 7 * TILE, 21 * TILE, 2 * TILE, 12);
-      ctx.fill();
-      ctx.fillRect(4.4 * TILE, 5.5 * TILE, 1.2 * TILE, 5 * TILE);
-      ctx.fillRect(17.4 * TILE, 5.5 * TILE, 1.2 * TILE, 5 * TILE);
+      // 2. Animated Pixel World Details (Fountain sparkles + Café chimney steam)
+      // Fountain animated ripples at (192, 128)
+      const fTick = Math.floor(sec * 5) % 3;
+      ctx.fillStyle = "#E0F2FE";
+      ctx.fillRect(191, 123 - fTick, 2, 2);
+      ctx.fillStyle = "#BAE6FD";
+      ctx.fillRect(187 + fTick, 127, 2, 1);
+      ctx.fillRect(195 - fTick, 129, 2, 1);
 
-      // Dashed street centerline
-      ctx.strokeStyle = "rgba(242, 204, 143, 0.2)";
-      ctx.setLineDash([8, 8]);
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(2 * TILE, 8 * TILE);
-      ctx.lineTo(22 * TILE, 8 * TILE);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Central neighborhood fountain / lamp island at (12, 8)
-      ctx.fillStyle = "#3B4258";
-      ctx.beginPath();
-      ctx.arc(12 * TILE, 8 * TILE, 20, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = "rgba(252, 211, 77, 0.5)";
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.fillStyle = "#FCD34D";
-      ctx.beginPath();
-      ctx.arc(12 * TILE, 8 * TILE, 5, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Decorative trees along corners
-      const trees = [
-        [1, 2],
-        [1, 13],
-        [12, 2],
-        [12, 13.5],
-        [23, 3],
-        [23, 13],
-      ];
-      for (const [tx, ty] of trees) {
-        ctx.fillStyle = curPhase === "night" ? "#143832" : "#1F5E52";
-        ctx.beginPath();
-        ctx.arc(tx * TILE, ty * TILE, 13, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = curPhase === "night" ? "#1D4D45" : "#2D7A6B";
-        ctx.beginPath();
-        ctx.arc(tx * TILE - 3, ty * TILE - 3, 9, 0, Math.PI * 2);
-        ctx.fill();
+      // Steaming coffee chimney wisps above Café (px 124, 8)
+      for (let i = 0; i < 3; i++) {
+        const lift = ((sec * 8 + i * 5) % 14);
+        const alpha = Math.max(0, 0.65 - lift / 16);
+        ctx.fillStyle = `rgba(255, 250, 240, ${alpha.toFixed(2)})`;
+        ctx.fillRect(Math.round(123 + Math.sin(sec * 2 + i) * 2), Math.round(7 - lift), 3, 2);
       }
 
-      // 3. Draw 4 architectural venues
-      for (const loc of locs) {
-        const vs = VENUE_STYLE[loc.id] ?? VENUE_STYLE.cafe;
-        const rx = loc.rect.x * TILE;
-        const ry = loc.rect.y * TILE;
-        const rw = loc.rect.w * TILE;
-        const rh = loc.rect.h * TILE;
-        const isHover = hoverRef.current.locId === loc.id;
-
-        // Soft drop shadow
-        ctx.fillStyle = "rgba(0,0,0,0.34)";
-        drawRoundedRect(ctx, rx + 4, ry + 6, rw, rh, 14);
-        ctx.fill();
-
-        // Building interior floor/wall
-        ctx.fillStyle = vs.wall;
-        drawRoundedRect(ctx, rx, ry, rw, rh, 14);
-        ctx.fill();
-
-        // Roof header band
-        ctx.fillStyle = vs.roof;
-        drawRoundedRect(ctx, rx, ry, rw, 34, 12);
-        ctx.fill();
-
-        // Border highlight
-        ctx.strokeStyle = isHover ? "#FDE68A" : `${vs.accent}88`;
-        ctx.lineWidth = isHover ? 2.5 : 1.5;
-        drawRoundedRect(ctx, rx, ry, rw, rh, 14);
-        ctx.stroke();
-
-        // Warm lit windows on roof strip
-        const winGlow = curPhase === "morning" ? "rgba(253, 230, 138, 0.35)" : "rgba(253, 224, 71, 0.85)";
-        ctx.fillStyle = winGlow;
-        for (let wx = rx + 14; wx < rx + rw - 18; wx += 34) {
-          drawRoundedRect(ctx, wx, ry + 26, 18, 6, 2);
-          ctx.fill();
+      // Hover outline on hovered venue
+      if (hoverRef.current.locId) {
+        const hLoc = locs.find((l) => l.id === hoverRef.current.locId);
+        if (hLoc) {
+          ctx.strokeStyle = "#FDE047";
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(
+            hLoc.rect.x * VTILE - 1,
+            hLoc.rect.y * VTILE - 1,
+            hLoc.rect.w * VTILE + 2,
+            hLoc.rect.h * VTILE + 2
+          );
         }
-
-        // Venue title plate
-        ctx.fillStyle = "#FEF3C7";
-        ctx.font = "bold 13px 'PingFang SC', 'Microsoft YaHei', sans-serif";
-        ctx.textAlign = "left";
-        ctx.fillText(`${vs.icon} ${loc.name}`, rx + 12, ry + 21);
-
-        // Resident count pill
-        const hereCount = acts.filter((a) => a.location === loc.id).length;
-        ctx.fillStyle = "rgba(0,0,0,0.38)";
-        drawRoundedRect(ctx, rx + rw - 44, ry + 7, 34, 18, 9);
-        ctx.fill();
-        ctx.fillStyle = "#FDE68A";
-        ctx.font = "11px sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText(`${hereCount}人`, rx + rw - 27, ry + 20);
-
-        // Subtitle watermark inside floor
-        ctx.fillStyle = "rgba(255,255,255,0.16)";
-        ctx.font = "11px sans-serif";
-        ctx.textAlign = "right";
-        ctx.fillText(loc.subtitle, rx + rw - 10, ry + rh - 8);
       }
 
-      // 4. Update & draw actors sorted by Y coordinate
-      const sortedActors = [...acts].sort((a, b) => a.grid_y - b.grid_y);
-      const nowMs = Date.now();
+      // 3. Update & Draw 16-bit Pixel Characters (Y-depth sorted)
+      const sortedActors = [...acts].sort((a, b) => {
+        const ay = actorAnimRef.current[a.id]?.y ?? a.grid_y * VTILE;
+        const by = actorAnimRef.current[b.id]?.y ?? b.grid_y * VTILE;
+        return ay - by;
+      });
 
       for (const actor of sortedActors) {
-        const targetX = actor.grid_x * TILE;
-        const targetY = actor.grid_y * TILE;
-        let rp = posMapRef.current[actor.id];
-        if (!rp) {
-          rp = { x: targetX, y: targetY, bobPhase: Math.random() * Math.PI * 2 };
-          posMapRef.current[actor.id] = rp;
-        }
-        const dx = targetX - rp.x;
-        const dy = targetY - rp.y;
-        const dist = Math.hypot(dx, dy);
-        if (dist > 1.5) {
-          const step = Math.min(dist, 160 * dt);
-          rp.x += (dx / dist) * step;
-          rp.y += (dy / dist) * step;
-          rp.bobPhase += dt * 14;
-        } else {
-          rp.x = targetX;
-          rp.y = targetY;
-          rp.bobPhase += dt * 2.5;
+        const destX = actor.grid_x * VTILE;
+        const destY = actor.grid_y * VTILE;
+        let st = actorAnimRef.current[actor.id];
+        if (!st) {
+          st = {
+            x: destX,
+            y: destY,
+            targetLoc: actor.location,
+            targetX: destX,
+            targetY: destY,
+            path: [],
+            facingLeft: false,
+            walkClock: 0,
+            blinkOffset: Math.random() * 4,
+          };
+          actorAnimRef.current[actor.id] = st;
+        } else if (
+          Math.abs(st.targetX - destX) > 1 ||
+          Math.abs(st.targetY - destY) > 1 ||
+          st.targetLoc !== actor.location
+        ) {
+          st.path = buildStreetPath(st.x, st.y, st.targetLoc, actor.location, destX, destY);
+          st.targetLoc = actor.location;
+          st.targetX = destX;
+          st.targetY = destY;
         }
 
-        const bobY = dist > 2 ? Math.abs(Math.sin(rp.bobPhase)) * -5 : Math.sin(rp.bobPhase) * -1.4;
-        const drawX = rp.x;
-        const drawY = rp.y + bobY;
-        const st = getAvatarStyle(actor.avatar_key);
+        let isWalking = false;
+        if (st.path.length > 0) {
+          const wp = st.path[0];
+          const dx = wp.x - st.x;
+          const dy = wp.y - st.y;
+          const dist = Math.hypot(dx, dy);
+          const speed = 78 * dt;
+          if (Math.abs(dx) > 0.5) {
+            st.facingLeft = dx < 0;
+          }
+          if (dist <= speed) {
+            st.x = wp.x;
+            st.y = wp.y;
+            st.path.shift();
+          } else {
+            st.x += (dx / dist) * speed;
+            st.y += (dy / dist) * speed;
+            isWalking = true;
+          }
+        }
+
+        if (isWalking) {
+          st.walkClock += dt * 9;
+        } else {
+          st.walkClock = 0;
+        }
+
+        let frame: SpriteFrame = "idle0";
+        if (isWalking) {
+          const step = Math.floor(st.walkClock) % 4;
+          frame = step === 1 ? "walkL" : step === 3 ? "walkR" : "idle0";
+        } else {
+          // Subtle natural blink every ~3.4s
+          const blinkCycle = (sec + st.blinkOffset) % 3.4;
+          if (blinkCycle > 3.22) frame = "idle1";
+        }
+
+        const drawX = Math.round(st.x - SPRITE_W / 2);
+        const drawY = Math.round(st.y - SPRITE_H + 3);
         const isMe = self?.id === actor.id;
         const isHover = hoverRef.current.actorId === actor.id;
 
-        // Ground shadow
-        ctx.fillStyle = "rgba(0,0,0,0.4)";
-        ctx.beginPath();
-        ctx.ellipse(rp.x, rp.y + 15, 13, 5, 0, 0, Math.PI * 2);
-        ctx.fill();
+        // Ground shadow oval (pixel style)
+        ctx.fillStyle = "rgba(0,0,0,0.42)";
+        ctx.fillRect(Math.round(st.x - 5), Math.round(st.y + 1), 10, 3);
 
-        // Highlight ring for self / hovered / human
+        // Selection / self ground indicator ring
         if (isMe || isHover) {
-          ctx.strokeStyle = isMe ? "#FDE047" : "#38BDF8";
-          ctx.lineWidth = 2.5;
-          ctx.beginPath();
-          ctx.arc(drawX, drawY, 20, 0, Math.PI * 2);
-          ctx.stroke();
+          ctx.fillStyle = isMe ? "rgba(253, 224, 71, 0.8)" : "rgba(56, 189, 248, 0.85)";
+          ctx.fillRect(Math.round(st.x - 7), Math.round(st.y + 2), 14, 1);
+          ctx.fillRect(Math.round(st.x - 5), Math.round(st.y + 4), 10, 1);
         }
 
-        // Character avatar circle
-        ctx.fillStyle = st.bg;
-        ctx.beginPath();
-        ctx.arc(drawX, drawY, 16, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = st.ring;
-        ctx.lineWidth = 2;
-        ctx.stroke();
+        // Draw crisp 16x20 pixel character sprite!
+        const sprite = getPixelSprite(actor.avatar_key, frame, st.facingLeft);
+        ctx.drawImage(sprite, drawX, drawY);
 
-        // Emoji character face
-        ctx.font = "16px sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(st.emoji, drawX, drawY + 1);
-        ctx.textBaseline = "alphabetic";
-
-        // Mood mini-badge on top-right
-        const moodIcon = MOOD_META[actor.mood]?.icon ?? "😌";
-        ctx.font = "11px sans-serif";
-        ctx.fillText(moodIcon, drawX + 14, drawY - 11);
-
-        // Name pill below character
-        const label = isMe ? `${actor.name}(我)` : actor.name;
-        ctx.font = "bold 11px 'PingFang SC', sans-serif";
-        const tw = ctx.measureText(label).width + 12;
-        ctx.fillStyle = actor.type === "human" ? "rgba(217, 119, 6, 0.9)" : "rgba(15, 20, 32, 0.88)";
-        drawRoundedRect(ctx, drawX - tw / 2, rp.y + 18, tw, 17, 8);
-        ctx.fill();
-        ctx.fillStyle = "#FFFBEB";
-        ctx.textAlign = "center";
-        ctx.fillText(label, drawX, rp.y + 30);
-
-        // Floating speech bubble if active
-        const bubble = bubbles[actor.id];
-        if (bubble && bubble.expiresAt > nowMs) {
-          const text = bubble.text;
-          ctx.font = "11px 'PingFang SC', sans-serif";
-          const bw = Math.min(200, Math.max(70, ctx.measureText(text).width + 18));
-          const bx = Math.max(8, Math.min(CANVAS_W - bw - 8, drawX - bw / 2));
-          const by = Math.max(8, drawY - 46);
-          ctx.fillStyle = "rgba(255, 251, 235, 0.96)";
-          drawRoundedRect(ctx, bx, by, bw, 24, 9);
-          ctx.fill();
-          ctx.strokeStyle = "#F59E0B";
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-          ctx.fillStyle = "#1E293B";
-          ctx.textAlign = "center";
-          ctx.fillText(text.slice(0, 18), bx + bw / 2, by + 16);
+        // Self pointer arrow bouncing gently above head
+        if (isMe) {
+          const arrowBounce = Math.round(Math.sin(sec * 5) * 1.5);
+          ctx.fillStyle = "#FDE047";
+          ctx.fillRect(Math.round(st.x - 2), drawY - 5 + arrowBounce, 5, 1);
+          ctx.fillRect(Math.round(st.x - 1), drawY - 4 + arrowBounce, 3, 1);
+          ctx.fillRect(Math.round(st.x), drawY - 3 + arrowBounce, 1, 1);
         }
       }
 
-      // 5. Atmospheric Day / Evening / Night Lighting Overlay
-      drawAtmosphereOverlay(ctx, curPhase);
+      // 4. Atmospheric Evening/Night Lighting & Ambient Pixel Particles (on virtual 384x256 layer)
+      drawPixelAtmosphere(ctx, curPhase, sec, particles);
 
       ctx.restore();
+
+      // 5. Crisp High-DPI Text Labels, Venue Signs & Speech Bubbles (drawn in full 768x512 space for crystal readability)
+      ctx.save();
+      for (const loc of locs) {
+        const rx = loc.rect.x * VTILE * SCALE;
+        const ry = loc.rect.y * VTILE * SCALE;
+        const rw = loc.rect.w * VTILE * SCALE;
+        const badge = VENUE_BADGES[loc.id] ?? VENUE_BADGES.cafe;
+        const hereCount = acts.filter((a) => a.location === loc.id).length;
+
+        // Crisp wooden sign plate floating cleanly at roof top
+        ctx.fillStyle = "rgba(18, 22, 34, 0.86)";
+        ctx.beginPath();
+        ctx.roundRect(rx + 6, ry - 8, 126, 22, 6);
+        ctx.fill();
+        ctx.strokeStyle = badge.color;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        ctx.fillStyle = "#FEF3C7";
+        ctx.font = "bold 11px 'PingFang SC', 'Microsoft YaHei', sans-serif";
+        ctx.textAlign = "left";
+        ctx.fillText(`${badge.icon} ${loc.name}`, rx + 13, ry + 7);
+
+        // Resident count dot
+        ctx.fillStyle = "rgba(18, 22, 34, 0.86)";
+        ctx.beginPath();
+        ctx.roundRect(rx + rw - 42, ry - 8, 36, 20, 6);
+        ctx.fill();
+        ctx.fillStyle = "#FDE68A";
+        ctx.font = "bold 10px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(`${hereCount}人`, rx + rw - 24, ry + 6);
+      }
+
+      const nowMs = Date.now();
+      for (const actor of sortedActors) {
+        const st = actorAnimRef.current[actor.id];
+        if (!st) continue;
+        const sx = st.x * SCALE;
+        const sy = st.y * SCALE;
+        const isMe = self?.id === actor.id;
+
+        // Mood tiny icon at top-right of pixel head
+        const moodIcon = MOOD_META[actor.mood]?.icon ?? "😌";
+        ctx.font = "11px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(moodIcon, sx + 17, sy - 27);
+
+        // Crisp nameplate pill underneath feet
+        const label = isMe ? `${actor.name}(我)` : actor.name;
+        ctx.font = "bold 11px 'PingFang SC', sans-serif";
+        const tw = ctx.measureText(label).width + 12;
+        ctx.fillStyle = actor.type === "human" ? "rgba(217, 119, 6, 0.92)" : "rgba(15, 20, 32, 0.86)";
+        ctx.beginPath();
+        ctx.roundRect(sx - tw / 2, sy + 8, tw, 17, 6);
+        ctx.fill();
+        ctx.fillStyle = "#FFFBEB";
+        ctx.textAlign = "center";
+        ctx.fillText(label, sx, sy + 20);
+
+        // Floating Speech Bubble
+        const bubble = bubbles[actor.id];
+        if (bubble && bubble.expiresAt > nowMs) {
+          const text = bubble.text.slice(0, 18);
+          ctx.font = "11px 'PingFang SC', sans-serif";
+          const bw = Math.min(210, Math.max(78, ctx.measureText(text).width + 18));
+          const bx = Math.max(8, Math.min(CANVAS_W - bw - 8, sx - bw / 2));
+          const by = Math.max(10, sy - 66);
+
+          ctx.fillStyle = "rgba(255, 251, 235, 0.96)";
+          ctx.beginPath();
+          ctx.roundRect(bx, by, bw, 24, 7);
+          ctx.fill();
+          ctx.strokeStyle = "#D97706";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+
+          ctx.fillStyle = "#1E293B";
+          ctx.textAlign = "center";
+          ctx.fillText(text, bx + bw / 2, by + 16);
+        }
+      }
+      ctx.restore();
+
       rafId = requestAnimationFrame(render);
     };
 
@@ -337,25 +364,25 @@ export function TownCanvas() {
     const canvas = canvasRef.current;
     if (!canvas) return {};
     const rect = canvas.getBoundingClientRect();
-    const x = ((clientX - rect.left) / rect.width) * CANVAS_W;
-    const y = ((clientY - rect.top) / rect.height) * CANVAS_H;
+    const vx = ((clientX - rect.left) / rect.width) * VIRT_W;
+    const vy = ((clientY - rect.top) / rect.height) * VIRT_H;
 
-    // Check actors first (higher priority)
+    // Check pixel characters first
     for (const a of actors) {
-      const rp = posMapRef.current[a.id];
-      const ax = rp ? rp.x : a.grid_x * TILE;
-      const ay = rp ? rp.y : a.grid_y * TILE;
-      if (Math.hypot(x - ax, y - ay) <= 22) {
+      const st = actorAnimRef.current[a.id];
+      const ax = st ? st.x : a.grid_x * VTILE;
+      const ay = (st ? st.y : a.grid_y * VTILE) - 8;
+      if (Math.hypot(vx - ax, vy - ay) <= 13) {
         return { actor: a };
       }
     }
-    // Then venues
+    // Check 4 venues
     for (const loc of locations) {
-      const rx = loc.rect.x * TILE;
-      const ry = loc.rect.y * TILE;
-      const rw = loc.rect.w * TILE;
-      const rh = loc.rect.h * TILE;
-      if (x >= rx && x <= rx + rw && y >= ry && y <= ry + rh) {
+      const rx = loc.rect.x * VTILE;
+      const ry = loc.rect.y * VTILE;
+      const rw = loc.rect.w * VTILE;
+      const rh = loc.rect.h * VTILE;
+      if (vx >= rx && vx <= rx + rw && vy >= ry && vy <= ry + rh) {
         return { location: loc };
       }
     }
@@ -370,11 +397,11 @@ export function TownCanvas() {
       setHoveredTip(
         a.id === me?.id
           ? `你正在：${a.current_activity}`
-          : `点击与【${a.name}】搭话 · ${a.current_activity}`
+          : `点击像素小人【${a.name}】直接搭话 · ${a.current_activity}`
       );
     } else if (hit.location) {
       const l = hit.location as LocationDef;
-      setHoveredTip(`点击步行前往【${l.name}】(${l.subtitle})`);
+      setHoveredTip(`点击沿街步行前往【${l.name}】(${l.subtitle})`);
     } else {
       setHoveredTip("");
     }
@@ -384,24 +411,19 @@ export function TownCanvas() {
     const hit = hitTest(e.clientX, e.clientY);
     if (hit.actor) {
       const a = hit.actor as Actor;
-      if (a.id !== me?.id) {
-        void openDmWith(a.id);
-      }
+      if (a.id !== me?.id) void openDmWith(a.id);
       return;
     }
     if (hit.location) {
       const l = hit.location as LocationDef;
       moveMeToLocation(l.id);
-      if (l.id === "plaza") {
-        // Optional hint, don't force open modal on every walk
-      }
     }
   };
 
   return (
     <div className="flex h-full flex-col justify-between p-3 gap-2.5">
-      {/* Main Interactive Canvas */}
-      <div className="relative flex-1 min-h-0 flex items-center justify-center rounded-2xl border border-amber-200/15 bg-[#0f1420] overflow-hidden shadow-inner">
+      {/* Main 16-bit Pixel Town Stage */}
+      <div className="relative flex-1 min-h-0 flex items-center justify-center rounded-2xl border border-amber-200/20 bg-[#0d111c] overflow-hidden shadow-inner">
         <canvas
           ref={canvasRef}
           onMouseMove={handleMouseMove}
@@ -411,22 +433,22 @@ export function TownCanvas() {
           }}
           onClick={handleClick}
           className="max-h-full max-w-full object-contain cursor-pointer select-none"
-          style={{ aspectRatio: `${CANVAS_W} / ${CANVAS_H}` }}
+          style={{ aspectRatio: `${CANVAS_W} / ${CANVAS_H}`, imageRendering: "pixelated" }}
         />
 
         {hoveredTip && (
-          <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-full border border-amber-300/35 bg-[#121622]/90 px-3.5 py-1 text-xs text-amber-100 shadow-lg backdrop-blur">
+          <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-full border border-amber-300/40 bg-[#121622]/92 px-3.5 py-1 text-xs text-amber-100 shadow-lg backdrop-blur">
             {hoveredTip}
           </div>
         )}
       </div>
 
-      {/* Quick Venue Travel & Shortcuts Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/10 bg-[#151a28]/80 px-3 py-2">
+      {/* Quick Venue Travel & Mini-Game Shortcuts */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/10 bg-[#151a28]/90 px-3 py-2">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] text-slate-400 mr-1">快捷漫步：</span>
+          <span className="text-[11px] text-slate-400 mr-1">漫步据点：</span>
           {locations.map((loc) => {
-            const vs = VENUE_STYLE[loc.id] ?? VENUE_STYLE.cafe;
+            const vb = VENUE_BADGES[loc.id] ?? VENUE_BADGES.cafe;
             const isHere = me?.location === loc.id;
             return (
               <button
@@ -438,7 +460,7 @@ export function TownCanvas() {
                     : "border-slate-700/80 bg-[#0f1420] text-slate-300 hover:border-amber-300/40"
                 }`}
               >
-                {vs.icon} {loc.name}
+                {vb.icon} {loc.name}
               </button>
             );
           })}
@@ -449,13 +471,19 @@ export function TownCanvas() {
             onClick={() => void openNewspaper()}
             className="rounded-lg border border-slate-700 bg-[#0f1420] px-2.5 py-1 text-[11px] text-amber-200 hover:border-amber-400/50 cursor-pointer"
           >
-            🪧 读公告栏早报
+            📰 早报
           </button>
           <button
             onClick={() => void openOrStartGame()}
             className="rounded-lg border border-violet-400/40 bg-violet-500/15 px-2.5 py-1 text-[11px] text-violet-100 hover:bg-violet-500/25 cursor-pointer"
           >
-            🎲 桌游吧开局
+            🎲 谁在说谎
+          </button>
+          <button
+            onClick={() => openRumorGame()}
+            className="rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 py-1 text-[11px] text-amber-100 hover:bg-amber-500/25 cursor-pointer"
+          >
+            📢 偏见传话筒
           </button>
         </div>
       </div>
@@ -463,27 +491,55 @@ export function TownCanvas() {
   );
 }
 
-function drawAtmosphereOverlay(ctx: CanvasRenderingContext2D, phase: WorldPhase) {
+function drawPixelAtmosphere(
+  ctx: CanvasRenderingContext2D,
+  phase: WorldPhase,
+  sec: number,
+  particles: Array<{ x: number; y: number; phase: number; speed: number }>
+) {
   if (phase === "evening") {
-    ctx.fillStyle = "rgba(234, 118, 60, 0.11)";
-    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    ctx.fillStyle = "rgba(235, 118, 52, 0.13)";
+    ctx.fillRect(0, 0, VIRT_W, VIRT_H);
   } else if (phase === "night") {
-    ctx.fillStyle = "rgba(10, 16, 36, 0.28)";
-    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-    // Warm streetlamp & tavern/cafe radial glow spots
+    ctx.fillStyle = "rgba(10, 16, 40, 0.24)";
+    ctx.fillRect(0, 0, VIRT_W, VIRT_H);
+    // Warm streetlamp & venue glows
     const lights = [
-      [12 * TILE, 8 * TILE, 85],
-      [5.5 * TILE, 4 * TILE, 95],
-      [18.5 * TILE, 4 * TILE, 110],
+      [152, 100, 34],
+      [232, 100, 34],
+      [152, 140, 34],
+      [232, 140, 34],
+      [88, 54, 48],
+      [296, 54, 52],
+      [88, 185, 36],
     ];
     for (const [lx, ly, lr] of lights) {
-      const grad = ctx.createRadialGradient(lx, ly, 4, lx, ly, lr);
+      const grad = ctx.createRadialGradient(lx, ly, 2, lx, ly, lr);
       grad.addColorStop(0, "rgba(253, 224, 71, 0.22)");
       grad.addColorStop(1, "rgba(253, 224, 71, 0)");
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.arc(lx, ly, lr, 0, Math.PI * 2);
       ctx.fill();
+    }
+  }
+
+  // Ambient pixel fireflies (night) / sunlit blossom petals (morning/evening)
+  for (const pt of particles) {
+    const px = Math.round((pt.x + sec * pt.speed) % VIRT_W);
+    const py = Math.round(
+      (pt.y + Math.sin(sec * 1.4 + pt.phase) * 6 + VIRT_H) % VIRT_H
+    );
+    if (phase === "night") {
+      const glow = 0.35 + 0.65 * Math.abs(Math.sin(sec * 2.2 + pt.phase));
+      ctx.fillStyle = `rgba(253, 224, 71, ${glow.toFixed(2)})`;
+      ctx.fillRect(px, py, 2, 2);
+    } else if (phase === "morning") {
+      ctx.fillStyle = "rgba(255, 241, 242, 0.55)";
+      ctx.fillRect(px, py, 2, 1);
+    } else {
+      ctx.fillStyle = "rgba(253, 186, 116, 0.45)";
+      ctx.fillRect(px, py, 1, 1);
     }
   }
 }

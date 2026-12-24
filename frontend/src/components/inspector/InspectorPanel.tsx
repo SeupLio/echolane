@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import { BookOpen, Brain, Lock, ShieldAlert, RefreshCw } from "lucide-react";
 import { useEchoStore } from "../../stores/useEchoStore";
-import { getAvatarStyle, MOOD_META } from "../../utils/avatars";
+import { MOOD_META } from "../../utils/avatars";
+import { PixelAvatar } from "../common/PixelAvatar";
 
 const NPC_IDS = ["npc_azhe", "npc_linyi", "npc_xiaoman", "npc_laozhou"];
 
@@ -21,19 +22,18 @@ export function InspectorPanel() {
         <div className="flex items-center gap-1.5">
           {npcs.map((n) => {
             if (!n) return null;
-            const st = getAvatarStyle(n.avatar_key);
             const active = n.id === inspectedNpcId;
             return (
               <button
                 key={n.id}
                 onClick={() => void loadInspector(n.id)}
-                className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs transition cursor-pointer ${
+                className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs transition cursor-pointer ${
                   active
                     ? "border-amber-400 bg-amber-400/20 text-amber-100"
                     : "border-slate-700/80 bg-[#181e30] text-slate-300 hover:border-slate-500"
                 }`}
               >
-                <span>{st.emoji}</span>
+                <PixelAvatar avatarKey={n.avatar_key} size={22} />
                 <span>{n.name}</span>
               </button>
             );

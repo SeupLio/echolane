@@ -8,6 +8,7 @@ import type {
   NpcInspectorData,
   RippleLogItem,
   Room,
+  RumorGameState,
   SocialEdge,
   WorldPhase,
 } from "../types";
@@ -182,6 +183,37 @@ export const api = {
     return req<{ game: GameState }>(`/api/game/${sessionId}/next`, {
       method: "POST",
       body: JSON.stringify({ actor_id }),
+    });
+  },
+
+  // Mini-game #2: 《偏见传话筒 · Rumor Chain》
+  getRumorSeeds() {
+    return req<{ seeds: string[] }>("/api/game/rumor/seeds");
+  },
+
+  getActiveRumorGame(viewerId?: string) {
+    const q = viewerId ? `?viewer_id=${encodeURIComponent(viewerId)}` : "";
+    return req<{ rumor_game: RumorGameState | null }>(`/api/game/rumor/active${q}`);
+  },
+
+  createRumorGame(host_id: string, seed_text: string) {
+    return req<{ rumor_game: RumorGameState }>("/api/game/rumor/create", {
+      method: "POST",
+      body: JSON.stringify({ host_id, seed_text }),
+    });
+  },
+
+  submitRumorRelay(sessionId: string, actor_id: string, rewritten_text: string) {
+    return req<{ rumor_game: RumorGameState }>(`/api/game/rumor/${sessionId}/relay`, {
+      method: "POST",
+      body: JSON.stringify({ actor_id, rewritten_text }),
+    });
+  },
+
+  voteRumorCulprit(sessionId: string, voter_id: string, suspect_actor_id: string) {
+    return req<{ rumor_game: RumorGameState }>(`/api/game/rumor/${sessionId}/vote`, {
+      method: "POST",
+      body: JSON.stringify({ voter_id, suspect_actor_id }),
     });
   },
 };

@@ -13,6 +13,7 @@ import type {
   RippleLogItem,
   RipplePulse,
   Room,
+  RumorGameState,
   SocialEdge,
   WorldPhase,
 } from "../types";
@@ -64,6 +65,8 @@ interface EchoStore {
   showDebugModal: boolean;
   showGameModal: boolean;
   gameState: GameState | null;
+  showRumorModal: boolean;
+  rumorGame: RumorGameState | null;
   toasts: ToastNotice[];
 
   // Actions
@@ -83,6 +86,9 @@ interface EchoStore {
   openOrStartGame: () => Promise<void>;
   setShowGameModal: (v: boolean) => void;
   setGameState: (g: GameState | null) => void;
+  openRumorGame: () => void;
+  setShowRumorModal: (v: boolean) => void;
+  setRumorGame: (g: RumorGameState | null) => void;
   pushToast: (t: Omit<ToastNotice, "id">) => void;
   dismissToast: (id: string) => void;
   setLlmStatus: (s: LlmStatus) => void;
@@ -123,6 +129,8 @@ export const useEchoStore = create<EchoStore>((set, get) => ({
   showDebugModal: false,
   showGameModal: false,
   gameState: null,
+  showRumorModal: false,
+  rumorGame: null,
   toasts: [],
 
   pushToast: (t) => {
@@ -299,6 +307,18 @@ export const useEchoStore = create<EchoStore>((set, get) => ({
 
   setShowGameModal: (v) => set({ showGameModal: v }),
   setGameState: (g) => set({ gameState: g }),
+  openRumorGame: () => {
+    const { me } = get();
+    set({ showRumorModal: true });
+    if (me) {
+      get().moveMeToLocation("tavern");
+      void api.getActiveRumorGame(me.id).then((res) => {
+        if (res.rumor_game) set({ rumorGame: res.rumor_game });
+      });
+    }
+  },
+  setShowRumorModal: (v) => set({ showRumorModal: v }),
+  setRumorGame: (g) => set({ rumorGame: g }),
 
   handleWsEvent: (type, payload) => {
     const state = get();
@@ -517,6 +537,12 @@ export const useEchoStore = create<EchoStore>((set, get) => ({
       case "game:state_sync": {
         const g = payload as unknown as GameState;
         set({ gameState: g });
+        break;
+      }
+
+      case "rumor:state_sync": {
+        const rg = payload as unknown as RumorGameState;
+        set({ rumorGame: rg });
         break;
       }
 

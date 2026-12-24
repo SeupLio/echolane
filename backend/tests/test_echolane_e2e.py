@@ -188,7 +188,31 @@ async def test_full_echolane_lifecycle(client: AsyncClient):
     assert paper["day"] == 2
     assert "小林" in paper["lead_story"] or "阿宇" in paper["lead_story"]
 
-    # 8. Reset world cleanly
+    # 8. Mini-game #2: 《偏见传话筒》 full relay + culprit vote + world Fact writeback
+    seeds = (await client.get("/api/game/rumor/seeds")).json()["seeds"]
+    assert len(seeds) >= 4
+    rm = (
+        await client.post(
+            "/api/game/rumor/create",
+            json={"host_id": pa["id"], "seed_text": seeds[0]},
+        )
+    ).json()["rumor_game"]
+    assert rm["stage"] == "GUESSING"
+    assert rm["final_text"] != rm["seed_text"]
+
+    npc_suspect = next(p["actor_id"] for p in rm["participants"] if p["type"] == "npc")
+    rm_reveal = (
+        await client.post(
+            f"/api/game/rumor/{rm['session_id']}/vote",
+            json={"voter_id": pa["id"], "suspect_actor_id": npc_suspect},
+        )
+    ).json()["rumor_game"]
+    assert rm_reveal["stage"] == "REVEAL"
+    assert rm_reveal["culprit_id"] is not None
+    assert len(rm_reveal["steps"]) == 4
+    assert rm_reveal["aftermath"]["new_fact_id"].startswith("fact_rm_")
+
+    # 9. Reset world cleanly
     rst = await client.post("/api/debug/reset-world")
     assert rst.status_code == 200
     w2 = (await client.get("/api/world/state")).json()

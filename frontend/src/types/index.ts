@@ -197,3 +197,51 @@ export interface GameState {
     unlocked_badges: string[];
   } | null;
 }
+
+export interface RumorStep {
+  step_no: number;
+  actor_id: string;
+  actor_name: string;
+  avatar_key?: string;
+  text: string;
+  bias_note: string;
+  is_culprit?: boolean;
+}
+
+export interface RumorGameState {
+  session_id: string;
+  game_type: "rumor_chain";
+  stage: "RELAY" | "GUESSING" | "REVEAL";
+  participants: Array<{
+    seat: number;
+    actor_id: string;
+    name: string;
+    type: "human" | "npc";
+    avatar_key: string;
+  }>;
+  seed_text: string;
+  final_text: string;
+  steps: RumorStep[];
+  total_relays: number;
+  completed_relays: number;
+  current_relay_actor: {
+    seat: number;
+    actor_id: string;
+    name: string;
+    type: "human" | "npc";
+    avatar_key: string;
+  } | null;
+  incoming_for_viewer: string | null;
+  culprit_id: string | null;
+  culprit_name: string | null;
+  votes: Record<string, string>;
+  aftermath: {
+    guessed_right: boolean;
+    culprit_id: string;
+    culprit_name: string;
+    new_fact_id: string;
+    final_rumor: string;
+    summary: string;
+    graph_deltas: EdgeDelta[];
+  } | null;
+}

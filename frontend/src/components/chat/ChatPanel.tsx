@@ -1,7 +1,20 @@
 import { useEffect, useRef, useState } from "react";
-import { Send, Sparkles, Users } from "lucide-react";
+import { Send, Sparkles, Users, ChevronDown, ChevronUp } from "lucide-react";
 import { useEchoStore } from "../../stores/useEchoStore";
-import { getAvatarStyle, NPC_QUICK_PROMPTS } from "../../utils/avatars";
+import {
+  GROUP_QUICK_PROMPTS,
+  NPC_QUICK_PROMPTS,
+  type PromptCategory,
+} from "../../utils/avatars";
+import { PixelAvatar } from "../common/PixelAvatar";
+
+const CATEGORY_TABS: Array<{ key: PromptCategory; label: string }> = [
+  { key: "all", label: "全部选项" },
+  { key: "warm", label: "❤️ 拉近" },
+  { key: "probe", label: "🕵️ 探秘" },
+  { key: "drama", label: "🔥 拱火" },
+  { key: "game", label: "🎲 约局" },
+];
 
 export function ChatPanel() {
   const {
@@ -17,6 +30,8 @@ export function ChatPanel() {
   } = useEchoStore();
 
   const [input, setInput] = useState("");
+  const [catFilter, setCatFilter] = useState<PromptCategory>("all");
+  const [promptsExpanded, setPromptsExpanded] = useState(true);
   const endRef = useRef<HTMLDivElement | null>(null);
 
   const activeRoom = rooms.find((r) => r.id === activeRoomId) ?? null;
@@ -26,11 +41,20 @@ export function ChatPanel() {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length, messages[messages.length - 1]?.content]);
 
-  // Identify target NPC in current room for quick starter chips
-  const roomNpc = activeRoom
-    ? actors.find((a) => a.type === "npc" && activeRoom.member_ids.includes(a.id))
-    : null;
-  const quickPrompts = roomNpc ? NPC_QUICK_PROMPTS[roomNpc.id] ?? [] : [];
+  // Identify target NPC vs Group/Human for tailored quick options
+  const roomNpc =
+    activeRoom?.type === "dm"
+      ? actors.find((a) => a.type === "npc" && activeRoom.member_ids.includes(a.id))
+      : null;
+
+  const allPrompts = roomNpc
+    ? NPC_QUICK_PROMPTS[roomNpc.id] ?? []
+    : activeRoom
+    ? GROUP_QUICK_PROMPTS
+    : [];
+
+  const filteredPrompts =
+    catFilter === "all" ? allPrompts : allPrompts.filter((p) => p.category === catFilter);
 
   const handleSend = (text?: string) => {
     const msg = (text ?? input).trim();
@@ -43,24 +67,23 @@ export function ChatPanel() {
 
   return (
     <div className="flex h-full flex-col">
-      {/* Quick Contact Bar (NPCs & other online Humans) */}
+      {/* Quick Contact Bar (Pixel Avatars!) */}
       <div className="flex items-center gap-1.5 overflow-x-auto border-b border-slate-800 bg-[#121624] px-3 py-2">
         <span className="shrink-0 text-[11px] text-slate-400">找谁聊：</span>
         {otherActors.map((a) => {
-          const st = getAvatarStyle(a.avatar_key);
           const isActive =
             activeRoom?.type === "dm" && activeRoom.member_ids.includes(a.id);
           return (
             <button
               key={a.id}
               onClick={() => void openDmWith(a.id)}
-              className={`shrink-0 flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition cursor-pointer ${
+              className={`shrink-0 flex items-center gap-1.5 rounded-full border pl-1 pr-2.5 py-0.5 text-xs transition cursor-pointer ${
                 isActive
                   ? "border-amber-400 bg-amber-400/20 text-amber-100"
                   : "border-slate-700/80 bg-[#181e30] text-slate-300 hover:border-amber-300/40"
               }`}
             >
-              <span>{st.emoji}</span>
+              <PixelAvatar avatarKey={a.avatar_key} size={22} className="rounded-full" />
               <span>{a.name}</span>
               {a.type === "human" && (
                 <span className="rounded bg-emerald-500/20 px-1 text-[9px] text-emerald-300">真人</span>
@@ -70,7 +93,7 @@ export function ChatPanel() {
         })}
       </div>
 
-      {/* Room Switcher Pills (including AI Icebreaker Groups!) */}
+      {/* Room Switcher Pills */}
       {rooms.length > 0 && (
         <div className="flex items-center gap-1.5 overflow-x-auto border-b border-slate-800/80 px-3 py-1.5 bg-[#0f1420]">
           {rooms.map((r) => {
@@ -115,21 +138,19 @@ export function ChatPanel() {
         {!activeRoom ? (
           <div className="flex h-full flex-col items-center justify-center text-center text-xs text-slate-400 gap-2">
             <span className="text-3xl">💬</span>
-            <p>点击上方任意街坊，或直接点左侧街区地图里的小人即可开聊！</p>
+            <p>点击上方任意街坊，或直接点左侧像素街区里的小人即可开聊！</p>
           </div>
         ) : (
           messages.map((m) => {
             const isMe = m.sender_id === me?.id;
             const senderActor = actors.find((a) => a.id === m.sender_id);
-            const st = getAvatarStyle(senderActor?.avatar_key ?? "azhe");
             return (
               <div key={m.id} className={`flex gap-2 ${isMe ? "flex-row-reverse" : "flex-row"}`}>
-                <div
-                  className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm border border-white/15"
-                  style={{ backgroundColor: st.bg }}
-                >
-                  {st.emoji}
-                </div>
+                <PixelAvatar
+                  avatarKey={senderActor?.avatar_key ?? "azhe"}
+                  size={32}
+                  className="mt-0.5"
+                />
                 <div className={`max-w-[78%] flex flex-col ${isMe ? "items-end" : "items-start"}`}>
                   <span className="text-[10px] text-slate-400 mb-0.5 px-1">
                     {m.sender_name}
@@ -145,7 +166,9 @@ export function ChatPanel() {
                     }`}
                   >
                     {m.content}
-                    {m.streaming && <span className="ml-1 inline-block h-3 w-1.5 bg-amber-300 animate-pulse" />}
+                    {m.streaming && (
+                      <span className="ml-1 inline-block h-3 w-1.5 bg-amber-300 animate-pulse" />
+                    )}
                   </div>
                 </div>
               </div>
@@ -155,19 +178,61 @@ export function ChatPanel() {
         <div ref={endRef} />
       </div>
 
-      {/* Quick Topic Chips */}
-      {activeRoom && quickPrompts.length > 0 && (
-        <div className="flex items-center gap-1.5 overflow-x-auto border-t border-slate-800/80 bg-[#121624] px-3 py-1.5">
-          <span className="shrink-0 text-[10px] text-amber-300/70">试试问：</span>
-          {quickPrompts.map((q) => (
+      {/* Rich Categorized Quick Dialogue Options Panel */}
+      {activeRoom && allPrompts.length > 0 && (
+        <div className="border-t border-slate-800/90 bg-[#111522] px-3 py-2 space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1 overflow-x-auto">
+              {CATEGORY_TABS.map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => {
+                    setCatFilter(tab.key);
+                    setPromptsExpanded(true);
+                  }}
+                  className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-medium transition cursor-pointer ${
+                    catFilter === tab.key
+                      ? "bg-amber-400/20 text-amber-200 border border-amber-400/40"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
             <button
-              key={q}
-              onClick={() => handleSend(q)}
-              className="shrink-0 rounded-full border border-amber-300/20 bg-amber-400/10 px-2.5 py-0.5 text-[11px] text-amber-100 hover:bg-amber-400/20 transition cursor-pointer"
+              type="button"
+              onClick={() => setPromptsExpanded((v) => !v)}
+              className="shrink-0 flex items-center gap-0.5 text-[10px] text-slate-400 hover:text-amber-200 cursor-pointer"
             >
-              {q}
+              {promptsExpanded ? (
+                <>
+                  收起 <ChevronDown className="h-3 w-3" />
+                </>
+              ) : (
+                <>
+                  展开({filteredPrompts.length}) <ChevronUp className="h-3 w-3" />
+                </>
+              )}
             </button>
-          ))}
+          </div>
+
+          {promptsExpanded && (
+            <div className="max-h-28 overflow-y-auto flex flex-wrap gap-1.5 pr-1">
+              {filteredPrompts.map((item) => (
+                <button
+                  key={item.text}
+                  type="button"
+                  onClick={() => handleSend(item.text)}
+                  className="text-left rounded-lg border border-amber-300/20 bg-amber-400/8 px-2.5 py-1 text-[11px] text-amber-50/95 hover:border-amber-400/60 hover:bg-amber-400/20 transition cursor-pointer leading-snug"
+                >
+                  <span className="mr-1 text-[10px] text-amber-300 font-semibold">{item.badge}</span>
+                  {item.text}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -185,7 +250,7 @@ export function ChatPanel() {
           onChange={(e) => setInput(e.target.value)}
           disabled={!activeRoom}
           placeholder={
-            activeRoom ? `给 ${activeRoom.title} 发消息（回车发送）…` : "请先选择一位街坊开聊"
+            activeRoom ? `给 ${activeRoom.title} 发消息（回车发送或点上方快捷选项）…` : "请先选择一位街坊开聊"
           }
           className="flex-1 rounded-xl border border-slate-700 bg-[#0d111c] px-3 py-2 text-xs text-slate-100 outline-none focus:border-amber-400/70 disabled:opacity-40"
         />
